@@ -95,6 +95,7 @@ from backend.app.api.routes import (
     virtual_printers,
     webhook,
     websocket,
+    workbench_studio,
 )
 from backend.app.api.routes.maintenance import (
     _get_printer_maintenance_internal,
@@ -13455,6 +13456,7 @@ app.include_router(octoeverywhere.router, prefix=app_settings.api_prefix)
 app.include_router(metrics.router, prefix=app_settings.api_prefix)
 app.include_router(virtual_printers.router, prefix=app_settings.api_prefix)
 app.include_router(spoolbuddy.router, prefix=app_settings.api_prefix)
+app.include_router(workbench_studio.router, prefix=app_settings.api_prefix)
 
 
 # Serve static files (React build)

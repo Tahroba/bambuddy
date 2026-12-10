@@ -1,0 +1,37 @@
+"""Schemas for the Print Workbench Studio endpoints (phase-2 port)."""
+
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class StudioStatusResponse(BaseModel):
+    found: bool
+    path: str | None = None
+    resolved: str | None = None
+    version: str | None = None
+    binary_sha256: str | None = None
+    error: str | None = None
+
+
+class SettingsWriteRequest(BaseModel):
+    source_path: str = Field(..., description="Saved project 3MF under a Workbench storage root; never modified")
+    set_keys: dict[str, str] = Field(default_factory=dict, description="Scalar project settings to set")
+    filament: dict[int, dict[str, str]] = Field(default_factory=dict, description="Per-filament edits by index")
+    reopen: bool = Field(True, description="Reopen the candidate in Studio and fail if any tracked value changed")
+
+
+class SliceRequest(BaseModel):
+    project_path: str = Field(..., description="Project 3MF under a Workbench storage root; sliced as a copy")
+
+
+class CheckRequest(BaseModel):
+    candidate_path: str
+    slice_ok: bool
+    slice_output_path: str | None = None
+    estimates: dict[str, Any] | None = None
+
+
+class StudioJobResponse(BaseModel):
+    ok: bool
+    model_config = {"extra": "allow"}
