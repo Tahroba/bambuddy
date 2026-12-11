@@ -147,7 +147,7 @@ async function postForBlob(endpoint: string, data: unknown, signal?: AbortSignal
   return response.blob();
 }
 
-async function request<T>(
+export async function request<T>(
   endpoint: string,
   options: RequestInit = {}
 ): Promise<T> {

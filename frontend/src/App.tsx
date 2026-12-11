@@ -29,6 +29,7 @@ const ProjectsPage = lazyPage(() => import('./pages/ProjectsPage'), 'ProjectsPag
 const ProjectDetailPage = lazyPage(() => import('./pages/ProjectDetailPage'), 'ProjectDetailPage');
 const FileManagerPage = lazyPage(() => import('./pages/FileManagerPage'), 'FileManagerPage');
 const LibraryTrashPage = lazyPage(() => import('./pages/LibraryTrashPage'), 'LibraryTrashPage');
+const WorkbenchStudioPage = lazyPage(() => import('./pages/WorkbenchStudioPage'), 'WorkbenchStudioPage');
 const CameraPage = lazyPage(() => import('./pages/CameraPage'), 'CameraPage');
 const CamWallPage = lazyPage(() => import('./pages/CamWallPage'), 'CamWallPage');
 const StreamOverlayPage = lazyPage(() => import('./pages/StreamOverlayPage'), 'StreamOverlayPage');
@@ -249,6 +250,7 @@ function App() {
                   <Route path="inventory" element={<InventoryPage />} />
                   <Route path="files" element={<FileManagerPage />} />
                   <Route path="files/trash" element={<LibraryTrashPage />} />
+                  <Route path="workbench/studio" element={<PermissionRoute permission={['library:read', 'library:upload']}><WorkbenchStudioPage /></PermissionRoute>} />
                   <Route path="model-sources" element={<PermissionRoute permission={['makerworld:view', 'manyfold:view']}><ModelSourcesPage /></PermissionRoute>} />
                   {/* The page was MakerWorld-only until Manyfold joined it (#1471); old links and bookmarks still land on that tab. */}
                   <Route path="makerworld" element={<Navigate to="/model-sources?tab=makerworld" replace />} />
