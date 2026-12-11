@@ -32,6 +32,15 @@ class CheckRequest(BaseModel):
     estimates: dict[str, Any] | None = None
 
 
+class RemapRequest(BaseModel):
+    project_path: str = Field(..., description="Saved project 3MF under a Workbench storage root; remapped as a copy")
+    printer: str = Field("Bambu Lab H2C", description="Target printer model (system profile family)")
+    machine: str | None = Field(None, description="Target machine preset; default '<printer> <source nozzle> nozzle'")
+    process: str | None = Field(None, description="Target process preset; default: same base name @BBL <printer>")
+    filaments: list[str] | None = Field(None, description="One target filament preset per project filament")
+    verify_slice: bool = Field(True, description="Re-slice the saved remapped project and fail on any error")
+
+
 class StudioJobResponse(BaseModel):
     ok: bool
     model_config = {"extra": "allow"}

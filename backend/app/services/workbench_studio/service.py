@@ -13,7 +13,7 @@ from pathlib import Path
 
 from backend.app.core.config import settings as app_settings
 
-from . import settings_writer, studio, studio_cli
+from . import remap, settings_writer, studio, studio_cli
 from .hashing import sha256_file
 
 
@@ -86,7 +86,10 @@ def slice_project(project: str) -> dict:
     work = job / src.name
     shutil.copy2(src, work)
     run = studio_cli.slice_project(work, f"{src.stem}.gcode.3mf", job / "out")
-    return {"job_dir": str(job), "ok": run["ok"], "exit_code": run["exit_code"],
+    # Lane A addition: name the known saved-project nozzle-state faults (e.g. the H2C
+    # "No valid nozzle found" cause) so a failed slice says why and points at /remap.
+    nozzle_problems = remap.nozzle_state_problems(studio_cli.read_project_settings(src))
+    return {"job_dir": str(job), "ok": run["ok"], "exit_code": run["exit_code"], "nozzle_problems": nozzle_problems,
             "error": run["result"].get("error_string"), "output_path": run["output"],
             "output_sha256": sha256_file(run["output"]) if run["output"] else None,
             "estimates": run["estimates"], "log_tail": run["log_tail"][-800:]}
@@ -109,3 +112,13 @@ def check_result(candidate: str, slice_output: str | None, slice_ok: bool, estim
     est = studio_cli.read_estimates(out)
     return {"ok": cmp["ok"] and est["prediction_s"] > 0, "kind": "slice", "settings_match": cmp["ok"],
             "mismatches": cmp["mismatches"], "missing": cmp["missing"], "estimates": est}
+
+
+def remap_project(project: str, printer: str, machine: str | None, process: str | None,
+                  filaments: list[str] | None, verify_slice: bool) -> dict:
+    """Lane A: switch a COPY of a saved project to another printer's profiles and save a checked project."""
+    src = checked_input(project)
+    job = new_job_dir("remap")
+    out = remap.remap_project(src, job, printer=printer, machine=machine, process=process,
+                              filaments=filaments, verify_slice=verify_slice)
+    return {"job_dir": str(job), **out}
