@@ -6,6 +6,7 @@ export interface StudioStatusResponse {
   path: string | null;
   resolved: string | null;
   version: string | null;
+  version_source?: string | null;
   binary_sha256: string | null;
   error: string | null;
 }
@@ -53,6 +54,7 @@ export interface SliceResponse {
   output_path: string | null;
   output_sha256: string | null;
   estimates: StudioEstimates;
+  nozzle_problems?: string[];
   log_tail: string;
 }
 
@@ -81,23 +83,51 @@ export interface CheckResponse {
   error?: string;
 }
 
-// PROVISIONAL: lane A contract pending (#156)
+export const DEFAULT_REMAP_PRINTER = 'Bambu Lab H2C';
+
 export interface RemapRequest {
   project_path: string;
-  target_printer: 'H2C';
-  machine_preset?: string;
-  process_preset?: string;
-  filament_presets?: string[];
+  printer?: string;
+  machine?: string | null;
+  process?: string | null;
+  filaments?: string[] | null;
+  verify_slice?: boolean;
 }
 
-// PROVISIONAL: lane A contract pending (#156)
 export interface RemapResponse {
   ok: boolean;
   job_dir: string;
-  output_path: string | null;
-  output_sha256: string | null;
-  nozzle_info: unknown;
-  check: unknown;
+  source_sha256: string;
+  source_unchanged: boolean;
+  chosen: {
+    machine: string;
+    process: string;
+    filaments: string[];
+  };
+  kept_process_keys: string[];
+  kept_filament_keys: Record<string, string[]>;
+  previous_nozzle_state: Record<string, unknown>;
+  target_nozzle_state: Record<string, unknown>;
+  exit_code: number;
+  error: string | null;
+  log_tail: string;
+  project_path: string | null;
+  project_sha256: string | null;
+  nozzle_problems: string[];
+  settings_check: {
+    ok: boolean;
+    mismatches: StudioMismatch[];
+    missing: string[];
+  } | null;
+  nozzle_state: Record<string, unknown> | null;
+  reslice: {
+    ok: boolean;
+    exit_code: number;
+    error: string | null;
+    no_valid_nozzle_error: boolean;
+    output_path: string | null;
+    estimates: StudioEstimates;
+  } | null;
 }
 
 interface StudioResult<T> {
@@ -110,7 +140,6 @@ export interface WorkbenchStudioClient {
   writeSettings(input: SettingsWriteRequest): Promise<StudioResult<SettingsWriteResponse>>;
   slice(input: SliceRequest): Promise<StudioResult<SliceResponse>>;
   check(input: CheckRequest): Promise<StudioResult<CheckResponse>>;
-  // PROVISIONAL: lane A contract pending (#156)
   remap(input: RemapRequest): Promise<StudioResult<RemapResponse>>;
 }
 
@@ -129,7 +158,6 @@ const liveWorkbenchStudio: WorkbenchStudioClient = {
   writeSettings: (input) => studioPost('/settings', input),
   slice: (input) => studioPost('/slice', input),
   check: (input) => studioPost('/check', input),
-  // PROVISIONAL: lane A contract pending (#156)
   remap: (input) => studioPost('/remap', input),
 };
 
@@ -142,8 +170,5 @@ export const workbenchStudio: WorkbenchStudioClient = {
   writeSettings: (input) => selectedClient().writeSettings(input),
   slice: (input) => selectedClient().slice(input),
   check: (input) => selectedClient().check(input),
-  // PROVISIONAL: lane A contract pending (#156)
-  remap: (input) => (
-    import.meta.env.VITE_WORKBENCH_STUDIO_REMAP_LIVE === '1' ? selectedClient() : mockWorkbenchStudio
-  ).remap(input),
+  remap: (input) => selectedClient().remap(input),
 };

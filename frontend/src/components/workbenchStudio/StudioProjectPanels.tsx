@@ -1,17 +1,19 @@
-import type { FormEvent } from 'react';
+import type { FormEvent, Ref } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { workbenchStudio, type CheckRequest, type RemapRequest, type SliceResponse } from '../../api/workbenchStudio';
+import { DEFAULT_REMAP_PRINTER, workbenchStudio, type CheckRequest, type RemapRequest, type SliceResponse } from '../../api/workbenchStudio';
 import { Button } from '../Button';
 import {
-  StudioCheckbox, StudioCode, StudioDetails, StudioError, StudioEstimateDetails, StudioInput, StudioList, StudioPanel, StudioResult,
+  StudioCheckbox, StudioCode, StudioDetails, StudioError, StudioEstimateDetails, StudioInput, StudioList, StudioMismatches,
+  StudioPanel, StudioResult,
 } from './StudioFormParts';
 
-export function StudioSlicePanel({ canWrite, projectPath, onPathChange, onResult }: {
+export function StudioSlicePanel({ canWrite, projectPath, onPathChange, onResult, onRepair }: {
   canWrite: boolean;
   projectPath: string;
   onPathChange: (path: string) => void;
   onResult: (projectPath: string, result: SliceResponse) => void;
+  onRepair: (projectPath: string) => void;
 }) {
   const { t } = useTranslation();
   const mutation = useMutation({
@@ -19,32 +21,48 @@ export function StudioSlicePanel({ canWrite, projectPath, onPathChange, onResult
     onSuccess: ({ data }, request) => onResult(request.project_path, data),
   });
   const result = mutation.data?.data;
+  const nozzleProblems = result?.nozzle_problems ?? [];
+  const submittedPath = mutation.variables?.project_path;
+  const needsRepair = nozzleProblems.length > 0 && submittedPath === projectPath.trim();
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canWrite || mutation.isPending || !projectPath.trim()) return;
+    if (!canWrite || mutation.isPending || !projectPath.trim() || needsRepair) return;
     mutation.mutate({ project_path: projectPath.trim() });
   }
 
   return (
     <StudioPanel title={t('workbenchStudio.sliceTitle')}>
-      <form onSubmit={submit}>
+      <form onSubmit={submit} aria-busy={mutation.isPending}>
         <fieldset className="min-w-0 space-y-4" disabled={!canWrite || mutation.isPending}>
           <StudioInput label={t('workbenchStudio.projectPath')} required value={projectPath} onChange={(event) => onPathChange(event.target.value)} />
-          <Button type="submit" disabled={!projectPath.trim()}>{t(mutation.isPending ? 'common.loading' : 'workbenchStudio.sliceTitle')}</Button>
+          {!needsRepair && (
+            <Button type="submit" disabled={!projectPath.trim()}>{t(mutation.isPending ? 'common.loading' : 'workbenchStudio.sliceTitle')}</Button>
+          )}
         </fieldset>
       </form>
       <StudioError message={mutation.error?.message} />
       {result && mutation.data && (
         <StudioResult ok={result.ok} mocked={mutation.data.mocked}>
           <StudioDetails rows={[
-            [t('workbenchStudio.projectPath'), mutation.variables?.project_path],
+            [t('workbenchStudio.projectPath'), submittedPath],
             [t('workbenchStudio.exitCode'), result.exit_code],
             [t('workbenchStudio.jobDirectory'), result.job_dir],
             [t('workbenchStudio.outputPath'), result.output_path],
             [t('workbenchStudio.outputHash'), result.output_sha256],
           ]} />
           <StudioError message={result.error} />
+          {nozzleProblems.length > 0 && (
+            <div className="space-y-2 text-sm text-white">
+              <h3 className="font-medium">{t('workbenchStudio.nozzleProblems')}</h3>
+              <StudioList values={nozzleProblems} />
+              {submittedPath && (
+                <Button type="button" variant="secondary" disabled={!canWrite} onClick={() => onRepair(submittedPath)}>
+                  {t('workbenchStudio.repair')}
+                </Button>
+              )}
+            </div>
+          )}
           <h3 className="text-sm font-medium text-white">{t('workbenchStudio.estimates')}</h3>
           <StudioEstimateDetails estimates={result.estimates} />
           <h3 className="text-sm font-medium text-white">{t('workbenchStudio.logTail')}</h3>
@@ -55,7 +73,8 @@ export function StudioSlicePanel({ canWrite, projectPath, onPathChange, onResult
   );
 }
 
-export function StudioCheckPanel({ input, onInputChange }: {
+export function StudioCheckPanel({ canCheck, input, onInputChange }: {
+  canCheck: boolean;
   input: CheckRequest;
   onInputChange: (input: CheckRequest) => void;
 }) {
@@ -76,14 +95,14 @@ export function StudioCheckPanel({ input, onInputChange }: {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!request.candidate_path || mutation.isPending) return;
+    if (!canCheck || !request.candidate_path || mutation.isPending) return;
     mutation.mutate(request);
   }
 
   return (
     <StudioPanel title={t('workbenchStudio.checkTitle')}>
-      <form onSubmit={submit}>
-        <fieldset className="min-w-0 space-y-4" disabled={mutation.isPending}>
+      <form onSubmit={submit} aria-busy={mutation.isPending}>
+        <fieldset className="min-w-0 space-y-4" disabled={!canCheck || mutation.isPending}>
           <StudioInput label={t('workbenchStudio.candidatePath')} required value={input.candidate_path} onChange={(event) => onInputChange({ ...input, candidate_path: event.target.value, estimates: undefined })} />
           <StudioInput label={t('workbenchStudio.sliceOutputPath')} value={input.slice_output_path ?? ''} onChange={(event) => onInputChange({ ...input, slice_output_path: event.target.value, estimates: undefined })} />
           <StudioCheckbox label={t('workbenchStudio.sliceSucceeded')} checked={input.slice_ok} onChange={(event) => onInputChange({ ...input, slice_ok: event.target.checked })} />
@@ -106,20 +125,7 @@ export function StudioCheckPanel({ input, onInputChange }: {
                 [t('workbenchStudio.settingsMatch'), yesNo(result.settings_match)],
                 [t('workbenchStudio.missing'), <StudioList values={result.missing ?? []} />],
               ]} />
-              <h3 className="text-sm font-medium text-white">{t('workbenchStudio.mismatches')}</h3>
-              {result.mismatches?.length ? (
-                <ul className="space-y-2">
-                  {result.mismatches.map(({ key, expected, actual }) => (
-                    <li key={key} className="space-y-2 rounded-lg border border-bambu-dark-tertiary p-3">
-                      <p className="break-words font-mono text-sm text-white">{key}</p>
-                      <StudioDetails rows={[
-                        [t('workbenchStudio.expected'), <StudioCode value={expected} />],
-                        [t('workbenchStudio.actual'), <StudioCode value={actual} />],
-                      ]} />
-                    </li>
-                  ))}
-                </ul>
-              ) : <p className="text-sm text-bambu-gray-light">{t('common.none')}</p>}
+              <StudioMismatches mismatches={result.mismatches} />
               <h3 className="text-sm font-medium text-white">{t('workbenchStudio.estimates')}</h3>
               <StudioEstimateDetails estimates={result.estimates} />
             </>
@@ -130,37 +136,43 @@ export function StudioCheckPanel({ input, onInputChange }: {
   );
 }
 
-// PROVISIONAL: lane A contract pending (#156)
-export function StudioRemapPanel({ canWrite }: { canWrite: boolean }) {
+export function StudioRemapPanel({ canWrite, projectPath, projectInputRef, onPathChange, onUseProject }: {
+  canWrite: boolean;
+  projectPath: string;
+  projectInputRef: Ref<HTMLInputElement>;
+  onPathChange: (path: string) => void;
+  onUseProject: (path: string) => void;
+}) {
   const { t } = useTranslation();
   const mutation = useMutation({ mutationFn: workbenchStudio.remap });
   const result = mutation.data?.data;
+  const checkedPath = result?.ok ? result.project_path : null;
+  const yesNo = (value: boolean) => t(value ? 'common.yes' : 'common.no');
+  const success = (ok: boolean) => t(ok ? 'common.success' : 'workbenchStudio.unsuccessful');
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canWrite || mutation.isPending) return;
+    if (!canWrite || mutation.isPending || !projectPath.trim()) return;
     const form = new FormData(event.currentTarget);
     const getText = (name: string) => String(form.get(name) ?? '').trim();
-    const projectPath = getText('projectPath');
-    if (!projectPath) return;
-    const filamentPresets = getText('filamentPresets').split('\n').map((value) => value.trim()).filter(Boolean);
-    // PROVISIONAL: lane A contract pending (#156)
+    const filaments = getText('filamentPresets').split(/[,\n]/).map((value) => value.trim()).filter(Boolean);
     const request: RemapRequest = {
-      project_path: projectPath,
-      target_printer: 'H2C',
-      machine_preset: getText('machinePreset') || undefined,
-      process_preset: getText('processPreset') || undefined,
-      filament_presets: filamentPresets.length ? filamentPresets : undefined,
+      project_path: projectPath.trim(),
+      printer: getText('printer') || DEFAULT_REMAP_PRINTER,
+      machine: getText('machinePreset') || undefined,
+      process: getText('processPreset') || undefined,
+      filaments: filaments.length ? filaments : undefined,
+      verify_slice: form.has('verifySlice'),
     };
     mutation.mutate(request);
   }
 
   return (
     <StudioPanel title={t('workbenchStudio.remapTitle')}>
-      <p className="text-sm text-bambu-gray-light">{t('workbenchStudio.provisional')}</p>
-      <form onSubmit={submit}>
+      <form onSubmit={submit} aria-busy={mutation.isPending}>
         <fieldset className="min-w-0 space-y-4" disabled={!canWrite || mutation.isPending}>
-          <StudioInput label={t('workbenchStudio.projectPath')} name="projectPath" required />
+          <StudioInput label={t('workbenchStudio.projectPath')} ref={projectInputRef} required value={projectPath} onChange={(event) => onPathChange(event.target.value)} />
+          <StudioInput label={t('workbenchStudio.printer')} name="printer" defaultValue={DEFAULT_REMAP_PRINTER} />
           <div className="grid gap-4 sm:grid-cols-2">
             <StudioInput label={t('workbenchStudio.machinePreset')} name="machinePreset" />
             <StudioInput label={t('workbenchStudio.processPreset')} name="processPreset" />
@@ -169,19 +181,79 @@ export function StudioRemapPanel({ canWrite }: { canWrite: boolean }) {
             <span>{t('workbenchStudio.filamentPresets')}</span>
             <textarea name="filamentPresets" rows={3} className="block w-full rounded-lg border border-bambu-dark-tertiary bg-bambu-dark px-3 py-2 text-white focus:border-bambu-green focus:outline-none focus:ring-1 focus:ring-bambu-green" />
           </label>
-          <Button type="submit">{t(mutation.isPending ? 'common.loading' : 'workbenchStudio.remapTitle')}</Button>
+          <StudioCheckbox label={t('workbenchStudio.verifySlice')} name="verifySlice" defaultChecked />
+          <Button type="submit" disabled={!projectPath.trim()}>{t(mutation.isPending ? 'common.loading' : 'workbenchStudio.remapTitle')}</Button>
         </fieldset>
       </form>
       <StudioError message={mutation.error?.message} />
       {result && mutation.data && (
         <StudioResult ok={result.ok} mocked={mutation.data.mocked}>
           <StudioDetails rows={[
+            [t('workbenchStudio.projectPath'), mutation.variables?.project_path],
             [t('workbenchStudio.jobDirectory'), result.job_dir],
-            [t('workbenchStudio.outputPath'), result.output_path],
-            [t('workbenchStudio.outputHash'), result.output_sha256],
-            [t('workbenchStudio.nozzleInfo'), result.nozzle_info == null ? null : <StudioCode value={result.nozzle_info} />],
-            [t('workbenchStudio.remapCheck'), result.check == null ? null : <StudioCode value={result.check} />],
+            [t('workbenchStudio.sourceHash'), result.source_sha256],
+            [t('workbenchStudio.sourceUnchanged'), yesNo(result.source_unchanged)],
+            [t('workbenchStudio.exitCode'), result.exit_code],
+            [t('workbenchStudio.checkedProjectPath'), result.project_path],
+            [t('workbenchStudio.outputHash'), result.project_sha256],
           ]} />
+          <StudioError message={result.ok ? null : result.error} />
+          <h3 className="text-sm font-medium text-white">{t('workbenchStudio.chosenPresets')}</h3>
+          <StudioDetails rows={[
+            [t('workbenchStudio.chosenMachine'), result.chosen.machine],
+            [t('workbenchStudio.chosenProcess'), result.chosen.process],
+            [t('workbenchStudio.chosenFilaments'), <StudioList values={result.chosen.filaments} />],
+            [t('workbenchStudio.keptProcessKeys'), <StudioList values={result.kept_process_keys} />],
+            [t('workbenchStudio.keptFilamentKeys'), Object.keys(result.kept_filament_keys).length ? (
+              <dl>
+                {Object.entries(result.kept_filament_keys).map(([slot, keys]) => (
+                  <div key={slot}>
+                    <dt>#{slot}</dt>
+                    <dd><StudioList values={keys} /></dd>
+                  </div>
+                ))}
+              </dl>
+            ) : null],
+          ]} />
+          <StudioDetails rows={[
+            [t('workbenchStudio.previousNozzleState'), <StudioCode value={result.previous_nozzle_state} />],
+            [t('workbenchStudio.targetNozzleState'), <StudioCode value={result.target_nozzle_state} />],
+            [t('workbenchStudio.savedNozzleState'), result.nozzle_state && <StudioCode value={result.nozzle_state} />],
+            [t('workbenchStudio.nozzleProblems'), <StudioList values={result.nozzle_problems ?? []} />],
+          ]} />
+          <h3 className="text-sm font-medium text-white">{t('workbenchStudio.remapCheck')}</h3>
+          {result.settings_check ? (
+            <>
+              <p className="text-sm text-white">{success(result.settings_check.ok)}</p>
+              <StudioDetails rows={[[t('workbenchStudio.missing'), <StudioList values={result.settings_check.missing} />]]} />
+              <StudioMismatches mismatches={result.settings_check.mismatches} />
+            </>
+          ) : <p className="text-sm text-bambu-gray-light">{t('common.none')}</p>}
+          <h3 className="text-sm font-medium text-white">{t('workbenchStudio.reslice')}</h3>
+          {result.reslice ? (
+            <>
+              <p className="text-sm text-white">{success(result.reslice.ok)}</p>
+              <StudioDetails rows={[
+                [t('workbenchStudio.exitCode'), result.reslice.exit_code],
+                [t('workbenchStudio.noValidNozzleError'), yesNo(result.reslice.no_valid_nozzle_error)],
+                [t('workbenchStudio.sliceOutputPath'), result.reslice.output_path],
+              ]} />
+              <StudioError message={result.reslice.ok ? null : result.reslice.error} />
+              <h3 className="text-sm font-medium text-white">{t('workbenchStudio.estimates')}</h3>
+              <StudioEstimateDetails estimates={result.reslice.estimates} />
+            </>
+          ) : <p className="text-sm text-bambu-gray-light">{t(mutation.variables?.verify_slice === false ? 'workbenchStudio.notRequested' : 'common.none')}</p>}
+          {result.log_tail && (
+            <>
+              <h3 className="text-sm font-medium text-white">{t('workbenchStudio.logTail')}</h3>
+              <StudioCode value={result.log_tail} />
+            </>
+          )}
+          {checkedPath && (
+            <Button type="button" variant="secondary" disabled={!canWrite} onClick={() => onUseProject(checkedPath)}>
+              {t('workbenchStudio.useCheckedProject')}
+            </Button>
+          )}
         </StudioResult>
       )}
     </StudioPanel>

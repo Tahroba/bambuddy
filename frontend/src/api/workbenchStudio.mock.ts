@@ -50,6 +50,7 @@ export const mockWorkbenchStudio: WorkbenchStudioClient = {
       output_path: `${jobDir}\\project.gcode.3mf`,
       output_sha256: 'd'.repeat(64),
       estimates: mockEstimates,
+      nozzle_problems: [],
       log_tail: 'MOCK: Plate 1 sliced. Exported project.gcode.3mf.',
     });
   },
@@ -76,16 +77,43 @@ export const mockWorkbenchStudio: WorkbenchStudioClient = {
       estimates: mockEstimates,
     });
   },
-  // PROVISIONAL: lane A contract pending (#156)
-  remap: () => {
+  remap: (input) => {
     const jobDir = `${mockJobs}\\remap-example`;
+    const printer = input.printer ?? 'Bambu Lab H2C';
+    const targetNozzleState = {
+      extruder_nozzle_stats: ['Standard#1', 'Standard#6'],
+      extruder_nozzle_count: ['1', '6'],
+    };
     return mockResult({
       ok: true,
       job_dir: jobDir,
-      output_path: `${jobDir}\\project.h2c.3mf`,
-      output_sha256: 'e'.repeat(64),
-      nozzle_info: { nozzle_diameter: ['0.4', '0.4'], extruder_nozzle_count: ['1', '1'] },
-      check: { ok: true, settings_match: true },
+      source_sha256: 'c'.repeat(64),
+      source_unchanged: true,
+      chosen: {
+        machine: `MOCK: ${input.machine ?? `${printer} 0.4 nozzle`}`,
+        process: `MOCK: ${input.process ?? `0.20mm Standard for ${printer}`}`,
+        filaments: (input.filaments ?? ['Generic PLA', 'Generic PETG']).map((preset) => `MOCK: ${preset}`),
+      },
+      kept_process_keys: ['layer_height'],
+      kept_filament_keys: { '1': ['nozzle_temperature_initial_layer'] },
+      previous_nozzle_state: { extruder_nozzle_stats: ['Standard#8'], extruder_nozzle_count: ['8'] },
+      target_nozzle_state: targetNozzleState,
+      exit_code: 0,
+      error: null,
+      log_tail: 'MOCK: Saved the remapped project.',
+      project_path: `${jobDir}\\project.remapped.3mf`,
+      project_sha256: 'e'.repeat(64),
+      nozzle_problems: [],
+      settings_check: { ok: true, mismatches: [], missing: [] },
+      nozzle_state: { ...targetNozzleState, extruder_max_nozzle_count: ['1', '6'] },
+      reslice: input.verify_slice === false ? null : {
+        ok: true,
+        exit_code: 0,
+        error: null,
+        no_valid_nozzle_error: false,
+        output_path: `${jobDir}\\reslice\\project.remapped.gcode.3mf`,
+        estimates: mockEstimates,
+      },
     });
   },
 };

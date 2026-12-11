@@ -1,6 +1,6 @@
-import { useId, type InputHTMLAttributes, type ReactNode } from 'react';
+import { useId, type ComponentPropsWithRef, type InputHTMLAttributes, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { StudioEstimates } from '../../api/workbenchStudio';
+import type { StudioEstimates, StudioMismatch } from '../../api/workbenchStudio';
 
 export function StudioPanel({ title, children }: { title: string; children: ReactNode }) {
   const headingId = useId();
@@ -13,7 +13,7 @@ export function StudioPanel({ title, children }: { title: string; children: Reac
   );
 }
 
-export function StudioInput({ label, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string }) {
+export function StudioInput({ label, ...props }: ComponentPropsWithRef<'input'> & { label: string }) {
   return (
     <label className="block min-w-0 space-y-1.5 text-sm">
       <span className="text-bambu-gray-light">{label}</span>
@@ -86,6 +86,29 @@ export function StudioCode({ value }: { value: unknown }) {
     <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-bambu-dark p-3 font-mono text-xs text-bambu-gray-light">
       {typeof value === 'string' ? value : JSON.stringify(value, null, 2)}
     </pre>
+  );
+}
+
+export function StudioMismatches({ mismatches = [] }: { mismatches?: StudioMismatch[] }) {
+  const { t } = useTranslation();
+
+  return (
+    <>
+      <h3 className="text-sm font-medium text-white">{t('workbenchStudio.mismatches')}</h3>
+      {mismatches.length ? (
+        <ul className="space-y-2">
+          {mismatches.map(({ key, expected, actual }) => (
+            <li key={key} className="space-y-2 rounded-lg border border-bambu-dark-tertiary p-3">
+              <p className="break-words font-mono text-sm text-white">{key}</p>
+              <StudioDetails rows={[
+                [t('workbenchStudio.expected'), <StudioCode value={expected} />],
+                [t('workbenchStudio.actual'), <StudioCode value={actual} />],
+              ]} />
+            </li>
+          ))}
+        </ul>
+      ) : <p className="text-sm text-bambu-gray-light">{t('common.none')}</p>}
+    </>
   );
 }
 

@@ -7,19 +7,20 @@ import { StudioCheckbox, StudioDetails, StudioError, StudioInput, StudioList, St
 
 type EditRow = { id: number; index: string | null; key: string; value: string };
 
-export function StudioSettingsPanel({ canWrite, onResult }: {
+export function StudioSettingsPanel({ canWrite, sourcePath, onPathChange, onResult }: {
   canWrite: boolean;
-  onResult: (result: SettingsWriteResponse) => void;
+  sourcePath: string;
+  onPathChange: (path: string) => void;
+  onResult: (result: SettingsWriteResponse, sourcePath: string) => void;
 }) {
   const { t } = useTranslation();
-  const [sourcePath, setSourcePath] = useState('');
   const [reopen, setReopen] = useState(true);
   const [rows, setRows] = useState<EditRow[]>([]);
   const [formError, setFormError] = useState('');
   const nextRowId = useRef(0);
   const mutation = useMutation({
     mutationFn: workbenchStudio.writeSettings,
-    onSuccess: ({ data }) => onResult(data),
+    onSuccess: ({ data }, request) => onResult(data, request.source_path),
   });
 
   function addRow(filament: boolean) {
@@ -99,9 +100,9 @@ export function StudioSettingsPanel({ canWrite, onResult }: {
 
   return (
     <StudioPanel title={t('workbenchStudio.settingsTitle')}>
-      <form onSubmit={submit}>
+      <form onSubmit={submit} aria-busy={mutation.isPending}>
         <fieldset className="min-w-0 space-y-4" disabled={!canWrite || mutation.isPending}>
-          <StudioInput label={t('workbenchStudio.sourcePath')} value={sourcePath} required onChange={(event) => setSourcePath(event.target.value)} />
+          <StudioInput label={t('workbenchStudio.sourcePath')} value={sourcePath} required onChange={(event) => onPathChange(event.target.value)} />
           <div className="space-y-2">
             {renderRows(false)}
             <Button type="button" size="sm" variant="secondary" onClick={() => addRow(false)}>{t('workbenchStudio.addSetting')}</Button>

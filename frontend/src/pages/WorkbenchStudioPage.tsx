@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useRef, useState } from 'react';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { workbenchStudio, type CheckRequest, type SettingsWriteResponse, type SliceResponse } from '../api/workbenchStudio';
 import { StudioDetails, StudioError, StudioPanel, StudioResult } from '../components/workbenchStudio/StudioFormParts';
@@ -7,9 +7,8 @@ import { StudioCheckPanel, StudioRemapPanel, StudioSlicePanel } from '../compone
 import { StudioSettingsPanel } from '../components/workbenchStudio/StudioSettingsPanel';
 import { useAuth } from '../contexts/AuthContext';
 
-function StudioStatusPanel() {
+function StudioStatusPanel({ query }: { query: UseQueryResult<Awaited<ReturnType<typeof workbenchStudio.status>>> }) {
   const { t } = useTranslation();
-  const query = useQuery({ queryKey: ['workbench-studio', 'status'], queryFn: workbenchStudio.status });
   const status = query.data?.data;
 
   return (
@@ -23,6 +22,7 @@ function StudioStatusPanel() {
             [t('workbenchStudio.path'), status.path],
             [t('workbenchStudio.resolvedPath'), status.resolved],
             [t('workbenchStudio.version'), status.version],
+            ...(status.version_source ? [[t('workbenchStudio.versionSource'), status.version_source] as [string, string]] : []),
             [t('workbenchStudio.binaryHash'), status.binary_sha256],
           ]} />
           <StudioError message={status.error} />
@@ -36,15 +36,24 @@ export function WorkbenchStudioPage() {
   const { t } = useTranslation();
   const { hasPermission } = useAuth();
   const canRead = hasPermission('library:read');
-  const canWrite = hasPermission('library:upload');
-  const [slicePath, setSlicePath] = useState({ value: '', edited: false });
+  const hasWritePermission = hasPermission('library:upload');
+  const statusQuery = useQuery({ queryKey: ['workbench-studio', 'status'], queryFn: workbenchStudio.status, enabled: canRead });
+  const studioUnavailable = canRead && statusQuery.data?.data.found === false;
+  const canWrite = hasWritePermission && !studioUnavailable;
+  const [settingsPath, setSettingsPath] = useState('');
+  const [slicePath, setSlicePath] = useState<{ value: string; edited: boolean; remappedSourcePath?: string }>({ value: '', edited: false });
+  const [remapPath, setRemapPath] = useState('');
+  const remapInputRef = useRef<HTMLInputElement>(null);
   const [checkInput, setCheckInput] = useState<CheckRequest>({ candidate_path: '', slice_ok: true });
 
-  function handleSettingsResult(result: SettingsWriteResponse) {
+  function handleSettingsResult(result: SettingsWriteResponse, sourcePath: string) {
     if (result.ok) {
-      setSlicePath((current) => current.edited && current.value.trim()
-        ? current
-        : { value: result.candidate_path, edited: false });
+      setSlicePath((current) => {
+        if (current.edited && current.value.trim()) return current;
+        // A Settings write started before the remap handoff may finish afterward.
+        if (current.remappedSourcePath && current.remappedSourcePath !== sourcePath) return current;
+        return { value: result.candidate_path, edited: false };
+      });
     }
     setCheckInput({ candidate_path: result.candidate_path, slice_ok: true });
   }
@@ -59,26 +68,44 @@ export function WorkbenchStudioPage() {
     });
   }
 
+  function repairProject(projectPath: string) {
+    setRemapPath(projectPath);
+    remapInputRef.current?.focus();
+  }
+
+  function useRemappedProject(projectPath: string) {
+    setSettingsPath(projectPath);
+    setSlicePath({ value: projectPath, edited: false, remappedSourcePath: projectPath });
+  }
+
   return (
     <div className="mx-auto max-w-6xl space-y-5 p-4 sm:p-6">
       <header className="space-y-1.5">
         <h1 className="text-2xl font-bold text-white">{t('workbenchStudio.title')}</h1>
         <p className="text-sm text-bambu-gray-light">{t('workbenchStudio.localOnly')}</p>
         {!canRead && <p className="text-sm text-bambu-gray-light">{t('workbenchStudio.readPermission')}</p>}
-        {!canWrite && <p className="text-sm text-bambu-gray-light">{t('workbenchStudio.writePermission')}</p>}
+        {!hasWritePermission && <p className="text-sm text-bambu-gray-light">{t('workbenchStudio.writePermission')}</p>}
+        {studioUnavailable && <p role="status" className="text-sm text-bambu-gray-light">{t('workbenchStudio.studioUnavailable')}</p>}
       </header>
-      {canRead && <StudioStatusPanel />}
-      <StudioSettingsPanel canWrite={canWrite} onResult={handleSettingsResult} />
+      {canRead && <StudioStatusPanel query={statusQuery} />}
+      <StudioSettingsPanel canWrite={canWrite} sourcePath={settingsPath} onPathChange={setSettingsPath} onResult={handleSettingsResult} />
       <div className={`grid items-start gap-5 ${canRead ? 'lg:grid-cols-2' : ''}`}>
         <StudioSlicePanel
           canWrite={canWrite}
           projectPath={slicePath.value}
           onPathChange={(value) => setSlicePath({ value, edited: true })}
           onResult={handleSliceResult}
+          onRepair={repairProject}
         />
-        {canRead && <StudioCheckPanel input={checkInput} onInputChange={setCheckInput} />}
+        {canRead && <StudioCheckPanel canCheck={!studioUnavailable} input={checkInput} onInputChange={setCheckInput} />}
       </div>
-      <StudioRemapPanel canWrite={canWrite} />
+      <StudioRemapPanel
+        canWrite={canWrite}
+        projectPath={remapPath}
+        projectInputRef={remapInputRef}
+        onPathChange={setRemapPath}
+        onUseProject={useRemappedProject}
+      />
     </div>
   );
 }
