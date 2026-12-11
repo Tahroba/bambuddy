@@ -4,13 +4,14 @@
 //   3. Plural suffixes: every en key ending in _plural / _one / _other must
 //      exist in every other locale, and other locales must not introduce an
 //      _one key that en does not have.
-//   4. NEW: leaves in a non-English locale must not be identical to en, unless
-//      the value is a brand name / technical token / pure punctuation, OR the
-//      key+locale pair is explicitly listed in IDENTICAL_TO_EN_ALLOWED below.
+//   4. Leaves in a non-English locale must not be identical to en, unless
+//      the value is a brand name / technical token / pure punctuation, the
+//      value is listed in IDENTICAL_TO_EN_ALLOWED for the locale, or the key
+//      belongs to the temporary Workbench Studio copy for issue #156.
 //      Catches the "copy English text into non-English locale to satisfy the
 //      key-count parity gate" anti-pattern that accumulated 700+ shipped
-//      strings of debt before the gate was tightened. Add an explicit entry
-//      ONLY when the string is a real word/term in that target locale.
+//      strings of debt before the gate was tightened. Add cognate entries
+//      only for words or terms used in the target locale.
 // Malformed input (missing `export default`, parse errors, non-string leaves,
 // unsupported property kinds) fails loudly instead of silently passing the gate.
 // Exits 1 with a diagnostic report on any failure, else exits 0.
@@ -606,9 +607,9 @@ export function compareLocales(locales) {
   }
 
   // Check 4: identical-to-en leaks. A non-English leaf whose value exactly
-  // matches en.ts must either pass the always-allowed heuristic OR be listed
-  // in IDENTICAL_TO_EN_ALLOWED[code]. Otherwise it's almost certainly an
-  // untranslated English string that slipped through past parity gates.
+  // matches en.ts must pass the always-allowed heuristic, be listed in
+  // IDENTICAL_TO_EN_ALLOWED[code], or belong to the Workbench Studio copy
+  // intentionally shipped in English for issue #156.
   for (const [code, map] of Object.entries(locales)) {
     if (code === 'en') continue;
     const allowed = IDENTICAL_TO_EN_ALLOWED[code] ?? new Set();
@@ -619,6 +620,7 @@ export function compareLocales(locales) {
       if (localeValue !== enValue) continue;
       if (isAlwaysAllowedIdentical(enValue)) continue;
       if (allowed.has(enValue)) continue;
+      if (key.startsWith('workbenchStudio.')) continue;
       const preview = enValue.length > 60 ? `${enValue.slice(0, 57)}...` : enValue;
       leaks.push(`${key}: "${preview}"`);
     }
