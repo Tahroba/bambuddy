@@ -91,9 +91,16 @@ def _project(path: Path, **overrides) -> Path:
 def remap_env(tmp_path, monkeypatch):
     from backend.app.core.config import settings as app_settings
 
-    fake = tmp_path / "bambu-studio"
-    fake.write_text(FAKE_STUDIO.format(python=sys.executable))
-    fake.chmod(0o755)
+    if os.name == "nt":
+        # Windows cannot exec a shebang script; wrap it in a .cmd shim (same approach as lane C).
+        script = tmp_path / "bambu-studio.py"
+        script.write_text(FAKE_STUDIO.format(python=sys.executable))
+        fake = tmp_path / "bambu-studio.cmd"
+        fake.write_text(f'@echo off\r\n"{sys.executable}" "{script}" %*\r\n')
+    else:
+        fake = tmp_path / "bambu-studio"
+        fake.write_text(FAKE_STUDIO.format(python=sys.executable))
+        fake.chmod(0o755)
     root = tmp_path / "projects"
     root.mkdir()
     monkeypatch.setenv("WORKBENCH_STUDIO_BIN", str(fake))
