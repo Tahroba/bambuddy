@@ -11,6 +11,7 @@ class StudioStatusResponse(BaseModel):
     resolved: str | None = None
     version: str | None = None
     binary_sha256: str | None = None
+    version_source: str | None = None
     error: str | None = None
 
 
