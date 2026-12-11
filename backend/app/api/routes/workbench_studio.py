@@ -13,12 +13,15 @@ from backend.app.core.permissions import Permission
 from backend.app.models.user import User
 from backend.app.schemas.workbench_studio import (
     CheckRequest,
+    RemapRequest,
     SettingsWriteRequest,
     SliceRequest,
     StudioJobResponse,
     StudioStatusResponse,
 )
 from backend.app.services.workbench_studio import service
+from backend.app.services.workbench_studio.presets import PresetError
+from backend.app.services.workbench_studio.remap import RemapError
 from backend.app.services.workbench_studio.settings_writer import WriterError
 
 logger = logging.getLogger(__name__)
@@ -73,4 +76,20 @@ async def check_result(
             service.check_result, data.candidate_path, data.slice_output_path, data.slice_ok, data.estimates
         )
     except service.PathPolicyError as exc:
+        _bad(exc)
+
+
+@router.post("/remap", response_model=StudioJobResponse)
+async def remap_project(
+    data: RemapRequest,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.LIBRARY_UPLOAD),
+):
+    """Switch a copy of a saved project to another printer's system profiles (default H2C), write that
+    printer's nozzle layout, save it with local Studio, and check it by re-slicing the saved file."""
+    try:
+        return await run_in_threadpool(
+            service.remap_project, data.project_path, data.printer, data.machine, data.process, data.filaments,
+            data.verify_slice,
+        )
+    except (service.PathPolicyError, RemapError, PresetError) as exc:
         _bad(exc)
