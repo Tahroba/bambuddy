@@ -1,13 +1,12 @@
-// Verifies parity across locale files (en / de / fr / it / ja / pt-BR / zh-CN / zh-TW):
+// Verifies parity across all locale files, with en as the reference:
 //   1. Leaf-key sets are identical
 //   2. Each leaf's {{placeholder}} set is identical
 //   3. Plural suffixes: every en key ending in _plural / _one / _other must
 //      exist in every other locale, and other locales must not introduce an
 //      _one key that en does not have.
 //   4. Leaves in a non-English locale must not be identical to en, unless
-//      the value is a brand name / technical token / pure punctuation, the
-//      value is listed in IDENTICAL_TO_EN_ALLOWED for the locale, or the key
-//      belongs to the temporary Workbench Studio copy for issue #156.
+//      the value is a brand name / technical token / pure punctuation or is
+//      listed in IDENTICAL_TO_EN_ALLOWED for the locale.
 //      Catches the "copy English text into non-English locale to satisfy the
 //      key-count parity gate" anti-pattern that accumulated 700+ shipped
 //      strings of debt before the gate was tightened. Add cognate entries
@@ -608,8 +607,7 @@ export function compareLocales(locales) {
 
   // Check 4: identical-to-en leaks. A non-English leaf whose value exactly
   // matches en.ts must pass the always-allowed heuristic, be listed in
-  // IDENTICAL_TO_EN_ALLOWED[code], or belong to the Workbench Studio copy
-  // intentionally shipped in English for issue #156.
+  // IDENTICAL_TO_EN_ALLOWED[code].
   for (const [code, map] of Object.entries(locales)) {
     if (code === 'en') continue;
     const allowed = IDENTICAL_TO_EN_ALLOWED[code] ?? new Set();
@@ -620,7 +618,6 @@ export function compareLocales(locales) {
       if (localeValue !== enValue) continue;
       if (isAlwaysAllowedIdentical(enValue)) continue;
       if (allowed.has(enValue)) continue;
-      if (key.startsWith('workbenchStudio.')) continue;
       const preview = enValue.length > 60 ? `${enValue.slice(0, 57)}...` : enValue;
       leaks.push(`${key}: "${preview}"`);
     }

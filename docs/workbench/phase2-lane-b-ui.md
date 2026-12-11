@@ -6,13 +6,25 @@ Project fields take paths on the Bambuddy host under a configured Workbench stor
 
 When authentication is enabled, the route and sidebar entry require either `library:read` or `library:upload`. Viewing status and checking results require `library:read`. Writing settings, slicing, and remapping require `library:upload`. Local Bambu Studio only - nothing is sent to a printer.
 
-All locales carry English Workbench Studio labels for this lane. The locale parity check allows identical English text within `workbenchStudio` and still checks that its keys, placeholders, and plurals match. Remove the exception once the labels are translated.
+Workbench Studio labels are translated in every supported locale. The locale parity check validates their keys, placeholders, and localized text.
 
 ## Live and mock requests
 
 - Status, settings, slice, check, and remap call the live `/api/v1/workbench/studio` routes by default.
 - Set `VITE_WORKBENCH_STUDIO_MOCK=1` to use fixtures for all five calls. The page shows a **Mock data** badge in this mode. Fixture paths, hashes, and results describe sample data.
 - Studio calls can take several minutes. The UI shows a busy state while they run. The shared frontend client leaves the request open without an application timeout.
+
+## Serve a local production build
+
+Run the build from `frontend`. Use the ignored `dist` directory for a local bundle.
+
+```powershell
+.\node_modules\.bin\vite.cmd build --outDir dist
+node scripts/check-browser-baseline.mjs dist/assets
+$env:STATIC_DIR = (Resolve-Path dist).Path
+```
+
+With `STATIC_DIR` set to the build directory, start Bambuddy from the repository root and open `/workbench/studio`. The production build uses the live API by default.
 
 ## Remap or repair a project
 
