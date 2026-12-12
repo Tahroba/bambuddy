@@ -93,12 +93,12 @@ def export_project(inputs, staged, out_name, outdir, arrange=True, binary=None):
     return run
 
 
-def slice_project(project, out_name, outdir, binary=None):
+def slice_project(project, out_name, outdir, binary=None, *, read_metadata=True):
     run = _run(["--slice", "0", "--export-3mf", out_name, str(project)], Path(outdir), binary)
     out = Path(outdir) / out_name
     run["ok"] = run["exit_code"] == 0 and run["result"].get("return_code") == 0 and out.is_file()
     run["output"] = str(out) if run["ok"] else None
-    run["estimates"] = read_estimates(out) if run["ok"] else {}
+    run["estimates"] = read_estimates(out) if run["ok"] and read_metadata else {}
     return run
 
 
