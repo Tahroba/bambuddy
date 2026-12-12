@@ -78,7 +78,9 @@ export STATIC_DIR="$PWD/dist"
 cd ..
 ```
 
-Use the VM's installed Bambu Studio 2.9.2.65 executable and BBL profiles directory. Replace the two example paths below with the VM paths. The build above uses the live API. A separate build with `VITE_WORKBENCH_STUDIO_MOCK=1` exercises the mock UI.
+Use the VM's installed Bambu Studio 2.9.2.65 executable and BBL profiles directory. Replace the two example paths below with the VM paths. The build above uses the live API. A separate build with `VITE_WORKBENCH_STUDIO_MOCK=1` exercises the mock UI. To smoke-test the bundle shipped in the PR, point `STATIC_DIR` to the checkout's `static` directory.
+
+The commands below create a scratch database and mark its first-run setup complete with authentication disabled. The fixture runs on loopback with no accounts or printers configured.
 
 ```bash
 export WORKBENCH_STUDIO_BIN=/path/to/bambu-studio
@@ -92,12 +94,29 @@ mkdir -p "$DATA_DIR" "$LOG_DIR" "$TMPDIR" "$WORKBENCH_VALIDATION/fixture" "$WORK
 printf 'Validation directory: %s\n' "$WORKBENCH_VALIDATION"
 
 python - <<'PY'
+import asyncio
 import os
 from pathlib import Path
 
+from backend.app.core import database
+from backend.app.core.db_dialect import upsert_setting
+from backend.app.models.settings import Settings
 from backend.app.services.workbench_studio import studio_cli
 from scripts.workbench.qualify_save import _write_unit_cube_stl
 
+
+async def initialize_scratch_database():
+    await database.init_db()
+    async with database.async_session() as session:
+        await upsert_setting(session, Settings, 'setup_completed', 'true')
+        await upsert_setting(session, Settings, 'auth_enabled', 'false')
+        await upsert_setting(session, Settings, 'check_updates', 'false')
+        await upsert_setting(session, Settings, 'announcements_enabled', 'false')
+        await session.commit()
+    await database.engine.dispose()
+
+
+asyncio.run(initialize_scratch_database())
 fixture = Path(os.environ['WORKBENCH_VALIDATION']) / 'fixture'
 cube = _write_unit_cube_stl(fixture / 'cube-20mm.stl')
 presets = studio_cli.stage_presets(
