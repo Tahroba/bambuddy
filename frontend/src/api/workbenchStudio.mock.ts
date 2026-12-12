@@ -9,6 +9,8 @@ const mockEstimates = {
   client_version: '2.9.2.65',
   filament_used_g: { '1': 4.2 },
 };
+const mockProjectId = 'example-project';
+const mockResultId = 'example-result';
 
 function mockResult<T>(data: T): Promise<{ data: T; mocked: boolean }> {
   return Promise.resolve({ data, mocked: true });
@@ -23,6 +25,27 @@ export const mockWorkbenchStudio: WorkbenchStudioClient = {
     binary_sha256: 'a'.repeat(64),
     error: null,
   }),
+  prepare: (file) => mockResult({
+    project_id: mockProjectId,
+    source_name: file.name,
+    printer_model: 'Bambu Lab P1S',
+    printer_preset: 'Bambu Lab P1S 0.4 nozzle',
+    source_sha256: 'c'.repeat(64),
+  }),
+  slicePrepared: () => mockResult({
+    ok: true,
+    slice_ok: true,
+    settings_match: true,
+    source_unchanged: true,
+    result_id: mockResultId,
+    output_name: 'example.gcode.3mf',
+    estimates: mockEstimates,
+    missing: [],
+    mismatches: [],
+    error: null,
+    nozzle_problems: [],
+  }),
+  downloadPreparedResult: () => mockResult(new Blob(['Studio Workbench sample result.'], { type: 'text/plain' })),
   writeSettings: (input) => {
     const jobDir = `${mockJobs}\\settings-example`;
     const filamentKeys = Object.entries(input.filament).flatMap(([index, settings]) =>

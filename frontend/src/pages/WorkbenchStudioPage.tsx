@@ -2,9 +2,11 @@ import { useRef, useState } from 'react';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { workbenchStudio, type CheckRequest, type SettingsWriteResponse, type SliceResponse } from '../api/workbenchStudio';
+import { Button } from '../components/Button';
 import { StudioDetails, StudioError, StudioPanel, StudioResult } from '../components/workbenchStudio/StudioFormParts';
 import { StudioCheckPanel, StudioRemapPanel, StudioSlicePanel } from '../components/workbenchStudio/StudioProjectPanels';
 import { StudioSettingsPanel } from '../components/workbenchStudio/StudioSettingsPanel';
+import { WorkbenchGuidedFlow } from '../components/workbenchStudio/WorkbenchGuidedFlow';
 import { useAuth } from '../contexts/AuthContext';
 
 function StudioStatusPanel({ query }: { query: UseQueryResult<Awaited<ReturnType<typeof workbenchStudio.status>>> }) {
@@ -38,8 +40,11 @@ export function WorkbenchStudioPage() {
   const canRead = hasPermission('library:read');
   const hasWritePermission = hasPermission('library:upload');
   const statusQuery = useQuery({ queryKey: ['workbench-studio', 'status'], queryFn: workbenchStudio.status, enabled: canRead });
-  const studioUnavailable = canRead && statusQuery.data?.data.found === false;
+  const status = statusQuery.data?.data;
+  const studioReady = statusQuery.isSuccess && !!status?.found && !status.error;
+  const studioUnavailable = canRead && (statusQuery.isError || status?.found === false || !!status?.error);
   const canWrite = hasWritePermission && !studioUnavailable;
+  const canUseGuidedFlow = canRead && hasWritePermission;
   const [settingsPath, setSettingsPath] = useState('');
   const [slicePath, setSlicePath] = useState<{ value: string; edited: boolean; remappedSourcePath?: string }>({ value: '', edited: false });
   const [remapPath, setRemapPath] = useState('');
@@ -82,30 +87,49 @@ export function WorkbenchStudioPage() {
     <div className="mx-auto max-w-6xl space-y-5 p-4 sm:p-6">
       <header className="space-y-1.5">
         <h1 className="text-2xl font-bold text-white">{t('workbenchStudio.title')}</h1>
+        <p className="text-bambu-gray-light">{t('workbenchStudio.guidedIntro')}</p>
         <p className="text-sm text-bambu-gray-light">{t('workbenchStudio.localOnly')}</p>
         {!canRead && <p className="text-sm text-bambu-gray-light">{t('workbenchStudio.readPermission')}</p>}
         {!hasWritePermission && <p className="text-sm text-bambu-gray-light">{t('workbenchStudio.writePermission')}</p>}
-        {studioUnavailable && <p role="status" className="text-sm text-bambu-gray-light">{t('workbenchStudio.studioUnavailable')}</p>}
       </header>
-      {canRead && <StudioStatusPanel query={statusQuery} />}
-      <StudioSettingsPanel canWrite={canWrite} sourcePath={settingsPath} onPathChange={setSettingsPath} onResult={handleSettingsResult} />
-      <div className={`grid items-start gap-5 ${canRead ? 'lg:grid-cols-2' : ''}`}>
-        <StudioSlicePanel
+      {canRead && (
+        <div className="flex flex-wrap items-center gap-3">
+          <p role="status" className={`text-sm ${studioReady ? 'text-bambu-green' : 'text-bambu-gray-light'}`}>
+            {t(studioReady ? 'workbenchStudio.studioReady'
+              : statusQuery.isPending ? 'workbenchStudio.studioChecking'
+              : status?.found === false ? 'workbenchStudio.studioUnavailable' : 'workbenchStudio.studioStatusFailed')}
+          </p>
+          {studioUnavailable && (
+            <Button type="button" size="sm" variant="secondary" disabled={statusQuery.isFetching} onClick={() => void statusQuery.refetch()}>
+              {t('common.retry')}
+            </Button>
+          )}
+          {statusQuery.data?.mocked && <span className="text-xs text-amber-300">{t('workbenchStudio.mockData')}</span>}
+        </div>
+      )}
+      {canUseGuidedFlow && <WorkbenchGuidedFlow studioReady={studioReady} />}
+      <details open={canUseGuidedFlow ? undefined : true} className="space-y-4 rounded-xl border border-bambu-dark-tertiary p-4">
+        <summary className="cursor-pointer font-medium text-white">{t('workbenchStudio.advancedTools')}</summary>
+        {canRead && <StudioStatusPanel query={statusQuery} />}
+        <StudioSettingsPanel canWrite={canWrite} sourcePath={settingsPath} onPathChange={setSettingsPath} onResult={handleSettingsResult} />
+        <div className={`grid items-start gap-5 ${canRead ? 'lg:grid-cols-2' : ''}`}>
+          <StudioSlicePanel
+            canWrite={canWrite}
+            projectPath={slicePath.value}
+            onPathChange={(value) => setSlicePath({ value, edited: true })}
+            onResult={handleSliceResult}
+            onRepair={repairProject}
+          />
+          {canRead && <StudioCheckPanel canCheck={!studioUnavailable} input={checkInput} onInputChange={setCheckInput} />}
+        </div>
+        <StudioRemapPanel
           canWrite={canWrite}
-          projectPath={slicePath.value}
-          onPathChange={(value) => setSlicePath({ value, edited: true })}
-          onResult={handleSliceResult}
-          onRepair={repairProject}
+          projectPath={remapPath}
+          projectInputRef={remapInputRef}
+          onPathChange={setRemapPath}
+          onUseProject={useRemappedProject}
         />
-        {canRead && <StudioCheckPanel canCheck={!studioUnavailable} input={checkInput} onInputChange={setCheckInput} />}
-      </div>
-      <StudioRemapPanel
-        canWrite={canWrite}
-        projectPath={remapPath}
-        projectInputRef={remapInputRef}
-        onPathChange={setRemapPath}
-        onUseProject={useRemappedProject}
-      />
+      </details>
     </div>
   );
 }

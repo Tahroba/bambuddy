@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
-import type { RemapResponse, SettingsWriteResponse, SliceResponse, StudioStatusResponse } from '../../api/workbenchStudio';
+import type { PreparedProject, PreparedSliceResponse, RemapResponse, SettingsWriteResponse, SliceResponse, StudioStatusResponse } from '../../api/workbenchStudio';
 import { WorkbenchStudioPage } from '../../pages/WorkbenchStudioPage';
 
 const { hasPermission } = vi.hoisted(() => ({
@@ -22,6 +22,11 @@ function renderWorkbench() {
   );
 }
 
+function openAdvancedTools() {
+  const summary = screen.getByText('Advanced tools', { selector: 'summary' });
+  if (!summary.closest('details')?.open) fireEvent.click(summary);
+}
+
 const studioStatus: StudioStatusResponse = {
   found: true,
   path: 'C:\\Studio\\bambu-studio.exe',
@@ -30,6 +35,28 @@ const studioStatus: StudioStatusResponse = {
   version_source: 'help',
   binary_sha256: null,
   error: null,
+};
+
+const preparedProject: PreparedProject = {
+  project_id: '9b44e28c83ca4e289bb6daf23dae8047',
+  source_name: 'mounting-plate.3mf',
+  printer_model: 'Bambu Lab P1S',
+  printer_preset: 'Bambu Lab P1S 0.4 nozzle',
+  source_sha256: 'source-hash',
+};
+
+const verifiedSlice: PreparedSliceResponse = {
+  ok: true,
+  slice_ok: true,
+  settings_match: true,
+  source_unchanged: true,
+  result_id: 'd027d30ab12c40d09501116fd4aab5ea',
+  output_name: 'mounting-plate.gcode.3mf',
+  estimates: { prediction_s: 960, weight_g: 4.58 },
+  missing: [],
+  mismatches: [],
+  error: null,
+  nozzle_problems: [],
 };
 
 const sourceProject = 'C:\\Workbench\\project.3mf';
@@ -77,11 +104,69 @@ describe('WorkbenchStudioPage', () => {
     vi.unstubAllEnvs();
   });
 
+  it('carries the selected file through copy preparation and verified slicing', async () => {
+    vi.stubEnv('VITE_WORKBENCH_STUDIO_MOCK', '');
+    fetchSpy
+      .mockResolvedValueOnce(Response.json(studioStatus))
+      .mockResolvedValueOnce(Response.json(preparedProject))
+      .mockResolvedValueOnce(Response.json(verifiedSlice));
+    const user = userEvent.setup();
+    renderWorkbench();
+
+    const file = new File(['project bytes'], 'mounting-plate.3mf', { type: 'model/3mf' });
+    await user.upload(screen.getByLabelText('Project file'), file);
+    expect(screen.getByRole('heading', { name: 'Prepare a copy' })).toHaveFocus();
+    expect(screen.getByText(file.name)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Prepare a copy' }));
+    expect(await screen.findByText(preparedProject.printer_preset!)).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Slice and verify' }));
+    expect(await screen.findByText('Slice verified')).toBeVisible();
+    expect(screen.getByText('4.58 g')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Download verified slice' })).toBeEnabled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(fetchSpy.mock.calls.map(([path]) => path)).toEqual([
+      '/api/v1/workbench/studio/status',
+      '/api/v1/workbench/studio/prepare',
+      `/api/v1/workbench/studio/prepared/${preparedProject.project_id}/slice`,
+    ]);
+
+    await user.click(screen.getByRole('button', { name: 'Start another project' }));
+    expect(screen.getByRole('heading', { name: 'Choose a saved project' })).toHaveFocus();
+    expect(screen.queryByText('Slice verified')).not.toBeInTheDocument();
+  });
+
+  it('rejects sliced input and hides download and estimates for a failed verification', async () => {
+    vi.stubEnv('VITE_WORKBENCH_STUDIO_MOCK', '');
+    fetchSpy
+      .mockResolvedValueOnce(Response.json(studioStatus))
+      .mockResolvedValueOnce(Response.json(preparedProject))
+      .mockResolvedValueOnce(Response.json({
+        ...verifiedSlice,
+        ok: false, settings_match: false, result_id: null, output_name: null, estimates: null,
+      }));
+    const user = userEvent.setup();
+    renderWorkbench();
+
+    const picker = screen.getByLabelText('Project file');
+    await user.upload(picker, new File(['sliced bytes'], 'plate.gcode.3mf'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Choose a saved Bambu Studio .3mf project.');
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    await user.upload(picker, new File(['project bytes'], 'mounting-plate.3mf'));
+    await user.click(screen.getByRole('button', { name: 'Prepare a copy' }));
+    await user.click(await screen.findByRole('button', { name: 'Slice and verify' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The slice could not be verified.');
+    expect(screen.queryByText('Estimated material')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Download verified slice' })).not.toBeInTheDocument();
+  });
+
   it('labels the mock status and displays the local-only note', async () => {
     renderWorkbench();
 
     expect(screen.getByRole('heading', { name: 'Studio Workbench' })).toBeInTheDocument();
     expect(screen.getByText('Local Bambu Studio only - nothing is sent to a printer')).toBeInTheDocument();
+    openAdvancedTools();
     const status = within(screen.getByRole('region', { name: 'Bambu Studio status' }));
     expect(await status.findByText('Mock data')).toBeVisible();
     expect(status.getAllByText(/bambu-studio\.exe/i).length).toBeGreaterThan(0);
@@ -102,6 +187,7 @@ describe('WorkbenchStudioPage', () => {
   it('writes settings, slices the candidate, and prefills the check from both results', async () => {
     const user = userEvent.setup();
     renderWorkbench();
+    openAdvancedTools();
 
     await user.type(screen.getByLabelText('Source project path'), 'C:\\MOCK\\workbench\\project.3mf');
     await user.click(screen.getByRole('button', { name: 'Add setting' }));
@@ -142,6 +228,7 @@ describe('WorkbenchStudioPage', () => {
     fetchSpy.mockResolvedValueOnce(Response.json(studioStatus)).mockReturnValueOnce(pendingRemap);
     const user = userEvent.setup();
     renderWorkbench();
+    openAdvancedTools();
 
     expect(await screen.findByText('2.9.2.65')).toBeVisible();
     expect(screen.getByText('help')).toBeVisible();
@@ -215,6 +302,7 @@ describe('WorkbenchStudioPage', () => {
   it('labels an opt-in mock remap and reports when the verification slice is skipped', async () => {
     const user = userEvent.setup();
     renderWorkbench();
+    openAdvancedTools();
 
     const remap = within(screen.getByRole('region', { name: 'Remap project' }));
     await user.type(remap.getByLabelText('Project path'), sourceProject);
@@ -242,6 +330,7 @@ describe('WorkbenchStudioPage', () => {
     fetchSpy.mockResolvedValueOnce(Response.json(studioStatus)).mockResolvedValueOnce(Response.json(failedSlice));
     const user = userEvent.setup();
     renderWorkbench();
+    openAdvancedTools();
 
     expect(await screen.findByText('2.9.2.65')).toBeVisible();
     const slice = within(screen.getByRole('region', { name: 'Slice project' }));
@@ -262,6 +351,7 @@ describe('WorkbenchStudioPage', () => {
     vi.stubEnv('VITE_WORKBENCH_STUDIO_MOCK', '0');
     fetchSpy.mockResolvedValueOnce(Response.json({ ...studioStatus, found: false, error: 'Studio missing' }));
     renderWorkbench();
+    openAdvancedTools();
 
     expect(await screen.findByText('Studio missing')).toBeVisible();
     expect(screen.getByLabelText('Source project path')).toBeDisabled();

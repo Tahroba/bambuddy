@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, FiniteFloat
 
 
 class StudioStatusResponse(BaseModel):
@@ -45,3 +45,38 @@ class RemapRequest(BaseModel):
 class StudioJobResponse(BaseModel):
     ok: bool
     model_config = {"extra": "allow"}
+
+
+class PreparedProjectResponse(BaseModel):
+    project_id: str
+    source_name: str
+    printer_model: str
+    printer_preset: str
+    source_sha256: str
+
+
+class StudioEstimates(BaseModel):
+    prediction_s: FiniteFloat
+    weight_g: FiniteFloat
+    client_version: str | None = None
+    filament_used_g: dict[str, FiniteFloat] = Field(default_factory=dict)
+
+
+class PreparedSettingMismatch(BaseModel):
+    key: str
+    expected: Any
+    actual: Any
+
+
+class PreparedSliceResponse(BaseModel):
+    ok: bool = False
+    slice_ok: bool = False
+    settings_match: bool | None = None
+    source_unchanged: bool
+    result_id: str | None = None
+    output_name: str | None = None
+    estimates: StudioEstimates | None = None
+    missing: list[str] = Field(default_factory=list)
+    mismatches: list[PreparedSettingMismatch] = Field(default_factory=list)
+    error: str | None = None
+    nozzle_problems: list[str] = Field(default_factory=list)

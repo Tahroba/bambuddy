@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
-import { ApiError } from '../../api/client';
+import { ApiError, setAuthToken } from '../../api/client';
 import {
   workbenchStudio,
   type CheckResponse,
+  type PreparedProject,
+  type PreparedSliceResponse,
   type RemapResponse,
   type SettingsWriteResponse,
   type SliceResponse,
@@ -13,6 +15,26 @@ const projectPath = String.raw`C:\test\project.3mf`;
 const candidatePath = String.raw`C:\test\project.candidate.3mf`;
 const outputPath = String.raw`C:\test\project.gcode.3mf`;
 const jobDir = String.raw`C:\test`;
+const preparedProject = {
+  project_id: 'project-id',
+  source_name: 'project.3mf',
+  printer_model: 'Bambu Lab P1S',
+  printer_preset: 'Bambu Lab P1S 0.4 nozzle',
+  source_sha256: 'c'.repeat(64),
+} satisfies PreparedProject;
+const preparedSlice = {
+  ok: true,
+  slice_ok: true,
+  settings_match: true,
+  source_unchanged: true,
+  result_id: 'result-id',
+  output_name: 'project.gcode.3mf',
+  estimates: { prediction_s: 125 },
+  missing: [],
+  mismatches: [],
+  error: null,
+  nozzle_problems: [],
+} satisfies PreparedSliceResponse;
 const settingsInput = {
   source_path: projectPath,
   set_keys: { layer_height: '0.2' },
@@ -133,6 +155,7 @@ describe('Workbench Studio API', () => {
 
   afterEach(() => {
     fetchMock.mockRestore();
+    setAuthToken(null);
     vi.unstubAllEnvs();
   });
 
@@ -174,6 +197,85 @@ describe('Workbench Studio API', () => {
     fetchMock.mockResolvedValueOnce(Response.json(response));
 
     await expect(workbenchStudio.slice(sliceInput)).resolves.toEqual({ data: response, mocked: false });
+  });
+
+  it('uploads the selected project as multipart data with auth and a browser-generated boundary', async () => {
+    setAuthToken('example-token');
+    const file = new File(['example'], 'project.3mf');
+    fetchMock.mockResolvedValueOnce(Response.json(preparedProject));
+
+    await expect(workbenchStudio.prepare(file)).resolves.toEqual({ data: preparedProject, mocked: false });
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/v1/workbench/studio/prepare', expect.objectContaining({
+      method: 'POST',
+      credentials: 'include',
+      cache: 'no-store',
+    }));
+    const options = fetchMock.mock.calls[0][1];
+    expect((options?.body as FormData).get('file')).toBe(file);
+    const headers = new Headers(options?.headers);
+    expect(headers.get('Authorization')).toBe('Bearer example-token');
+    expect(headers.has('Content-Type')).toBe(false);
+  });
+
+  it('slices with no request body and downloads the verified result as a blob', async () => {
+    setAuthToken('example-token');
+    fetchMock.mockResolvedValueOnce(Response.json(preparedSlice));
+    fetchMock.mockResolvedValueOnce(new Response('example result', {
+      headers: { 'Content-Type': 'application/octet-stream' },
+    }));
+
+    await expect(workbenchStudio.slicePrepared(preparedProject.project_id)).resolves.toEqual({ data: preparedSlice, mocked: false });
+    expect(fetchMock).toHaveBeenNthCalledWith(1, '/api/v1/workbench/studio/prepared/project-id/slice', expect.objectContaining({
+      method: 'POST',
+      headers: expect.objectContaining({ Authorization: 'Bearer example-token' }),
+    }));
+    expect(fetchMock.mock.calls[0][1]?.body).toBeUndefined();
+
+    const result = await workbenchStudio.downloadPreparedResult(preparedProject.project_id, preparedSlice.result_id);
+    expect(result.mocked).toBe(false);
+    expect(result.data.type).toBe('application/octet-stream');
+    expect(result.data.size).toBe('example result'.length);
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/v1/workbench/studio/prepared/project-id/results/result-id', expect.objectContaining({
+      credentials: 'include',
+      cache: 'no-store',
+    }));
+    expect(new Headers(fetchMock.mock.calls[1][1]?.headers).get('Authorization')).toBe('Bearer example-token');
+  });
+
+  it('preserves structured API errors when a file request is rejected', async () => {
+    const detail = { code: 'example_failure', message: 'Result not available' };
+    fetchMock.mockResolvedValueOnce(Response.json({ detail }, { status: 404 }));
+
+    await expect(workbenchStudio.downloadPreparedResult('project-id', 'result-id')).rejects.toMatchObject({
+      name: 'ApiError', status: 404, code: detail.code, message: detail.message, detail,
+    });
+  });
+
+  it('keeps estimates and the output absent when the prepared slice fails verification', async () => {
+    const response = {
+      ...preparedSlice,
+      ok: false,
+      settings_match: false,
+      result_id: null,
+      output_name: null,
+      estimates: null,
+    } satisfies PreparedSliceResponse;
+    fetchMock.mockResolvedValueOnce(Response.json(response));
+
+    await expect(workbenchStudio.slicePrepared(preparedProject.project_id)).resolves.toEqual({ data: response, mocked: false });
+  });
+
+  it('uses mock data for the prepared project flow when opted in', async () => {
+    vi.stubEnv('VITE_WORKBENCH_STUDIO_MOCK', '1');
+
+    const project = await workbenchStudio.prepare(new File(['example'], 'project.3mf'));
+    expect(project).toMatchObject({ mocked: true, data: { project_id: 'example-project', source_name: 'project.3mf' } });
+    const slice = await workbenchStudio.slicePrepared(project.data.project_id);
+    expect(slice).toMatchObject({ mocked: true, data: { settings_match: true, result_id: 'example-result' } });
+    const result = await workbenchStudio.downloadPreparedResult(project.data.project_id, 'example-result');
+    expect(result).toMatchObject({ mocked: true, data: { type: 'text/plain' } });
+    expect(result.data.size).toBeGreaterThan(0);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('keeps all calls mocked when the global mock flag is set', async () => {

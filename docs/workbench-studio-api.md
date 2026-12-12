@@ -26,6 +26,30 @@ All routes sit under Bambuddy's API prefix: **`/api/v1/workbench/studio`**.
 - Responses are JSON objects; every job response has `ok: bool`. Extra fields may be added later;
   the UI should ignore fields it does not know.
 
+## Guided upload, slice, and download
+
+Use these endpoints for the guided workflow. Requests and responses use opaque project and result IDs.
+The original filename is presentation metadata and does not affect where the server stores files.
+
+- `POST /prepare` takes multipart field `file`, an unsliced Bambu Studio project `.3mf` with embedded
+  printer model and preset. It returns `project_id`, `source_name`, `printer_model`, `printer_preset`,
+  and `source_sha256`. The file limit is 128 MiB. Unpacked ZIP entries and project metadata have
+  separate bounds. A malformed project returns `400` and an oversized upload returns `413`.
+- `POST /prepared/{project_id}/slice` takes no body. It slices a private copy and verifies that the
+  upload hash is unchanged, every tracked setting in the upload exists with the same value in the
+  output, and Studio produced a valid time estimate. It returns `ok`, `slice_ok`, `settings_match`,
+  `source_unchanged`, `result_id`, `output_name`, `estimates`, `missing`, `mismatches`, `error`, and
+  `nozzle_problems`. Before successful verification, `result_id`, `output_name`, and `estimates`
+  are null. A full Studio job limit returns `429` so the client can retry later.
+- `GET /prepared/{project_id}/results/{result_id}` downloads the verified `.gcode.3mf` as an
+  attachment. An absent result or a project owned by another caller returns `404`.
+
+With auth off, the request must come from a loopback peer with a loopback Host. Use the local
+frontend at the same origin. With auth on, prepare and slice require both `library:read` and
+`library:upload` and downloads require `library:read`. All three endpoints are scoped to the
+owning user. The server stores prepared projects and verified downloads under
+`<DATA_DIR>/workbench-prepared`. The older path-based Studio endpoints cannot read this directory.
+
 ## GET /status
 
 Find Bambu Studio and report its version (runs `--help` only).

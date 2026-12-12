@@ -25,6 +25,10 @@ def workbench_dir() -> Path:
     return Path(app_settings.base_dir) / "workbench"
 
 
+def prepared_dir() -> Path:
+    return Path(app_settings.base_dir) / "workbench-prepared"
+
+
 def storage_roots() -> list[Path]:
     env = os.environ.get("WORKBENCH_STORAGE_ROOTS")
     roots = [Path(p) for p in env.split(os.pathsep) if p] if env else [workbench_dir()]
@@ -33,6 +37,8 @@ def storage_roots() -> list[Path]:
 
 def checked_input(path: str) -> Path:
     p = Path(path).resolve()
+    if p.is_relative_to(prepared_dir().resolve()):
+        raise PathPolicyError("prepared projects must be accessed by project ID")
     if not any(p == r or r in p.parents for r in storage_roots()):
         raise PathPolicyError("path is outside the configured Workbench storage roots")
     if not p.is_file():
